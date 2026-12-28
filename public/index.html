@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://api.osv.dev https://registry.npmjs.org">
+<title>Assayline: source code audit</title>
+<style>
+  :root { color-scheme: light dark; --paper: light-dark(#fdfcf9, #121210); --ink: light-dark(#161614, #e9e7e0);
+          --muted: light-dark(#66645c, #a19e93); --rule: light-dark(#d9d6cb, #34332e);
+          --critical: #8f1d14; --high: #b35309; --medium: #8a7412; --ok: #3f6b4a; }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; margin: 0 auto; max-width: 1160px; padding: 0 32px 64px; background: var(--paper); color: var(--ink); }
+  h1, h2 { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 400; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px 40px; padding: 28px 0 14px; border-bottom: 2px solid var(--ink); }
+  h1 { margin: 0; font-size: 26px; }
+  form { display: flex; flex: 1; gap: 16px; min-width: 260px; }
+  input { font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--muted); border-radius: 0; padding: 8px 0; }
+  #url { flex: 1; min-width: 0; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  button, select { font: inherit; color: inherit; cursor: pointer; background: none; border: 1px solid var(--ink); border-radius: 0; padding: 5px 12px; }
+  select { background: var(--paper); }
+  #pick { white-space: nowrap; }
+  #go { background: var(--ink); color: var(--paper); padding: 8px 28px; }
+  #go:disabled { opacity: .5; cursor: wait; }
+  .intro, #status { color: var(--muted); font-size: 13px; }
+  #tabs { display: flex; flex-wrap: wrap; gap: 0 28px; border-bottom: 1px solid var(--rule); }
+  #tabs button { border: 0; border-bottom: 2px solid transparent; padding: 10px 0; color: var(--muted); }
+  #tabs button:hover, #tabs .current { color: var(--ink); }
+  #tabs .current { border-bottom-color: var(--ink); }
+  #tabs button:last-child { margin-left: auto; text-decoration: underline; }
+  h2 { font-size: 20px; margin: 36px 0 8px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-top: 28px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); }
+  .card { padding: 14px 16px; border-left: 1px solid var(--rule); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .card:first-child { border-left: 0; padding-left: 0; }
+  .card b { display: block; font: 34px/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; font-weight: 400; color: var(--ink); }
+  .card.critical b { color: light-dark(var(--critical), #ff8a7a); }
+  .badge { font-size: 12px; white-space: nowrap; }
+  .badge::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: var(--tone); }
+  .critical { --tone: var(--critical); }
+  .high { --tone: var(--high); }
+  .medium { --tone: var(--medium); }
+  .ok { --tone: var(--ok); }
+  .map { position: relative; height: 420px; margin-top: 8px; }
+  .tile { position: absolute; border: 1px solid var(--paper); padding: 3px 6px; overflow: hidden; white-space: nowrap; text-align: left; font-size: 12px; color: #fff; background: var(--tone); }
+  .link { border: 0; padding: 2px 0; text-align: left; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule); }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th { font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid var(--ink); }
+  th, td { text-align: left; vertical-align: top; padding: 8px 16px 8px 0; }
+  td { border-bottom: 1px solid var(--rule); }
+  td ul { margin: 0; padding-left: 16px; }
+  a { color: inherit; }
+  .findings { list-style: none; padding: 0; }
+  .findings li { border-bottom: 1px solid var(--rule); padding: 14px 0; overflow-wrap: anywhere; }
+  .findings li > button:not(.link) { margin: 8px 8px 0 0; font-size: 12px; border-color: var(--rule); }
+  details p { margin: 6px 0; max-width: 72ch; }
+  summary { cursor: pointer; }
+  pre { margin: 6px 0; padding: 8px 12px; border-left: 2px solid var(--rule); font: 12px/1.6 ui-monospace, Consolas, monospace; white-space: pre-wrap; }
+  .off { opacity: .5; }
+  code { display: block; font: 12px/1.6 ui-monospace, Consolas, monospace; color: var(--muted); }
+  input[type=search] { width: 100%; margin-top: 20px; }
+  .explorer { display: flex; gap: 24px; align-items: flex-start; margin-top: 20px; }
+  .explorer > section, .source { flex: 1; min-width: 0; }
+  .tree { width: 240px; flex: none; max-height: 80vh; overflow: auto; font-size: 13px; border-right: 1px solid var(--rule); }
+  .tree ul { list-style: none; margin: 0; padding-left: 10px; }
+  .tree .current { font-weight: 700; }
+  .tree .has { color: light-dark(var(--critical), #ff8a7a); }
+  .tree .link { text-decoration: none; }
+  .source h2 { margin-top: 0; overflow-wrap: anywhere; }
+  .code { font: 13px/1.6 ui-monospace, Consolas, monospace; overflow: auto; max-height: 65vh; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); }
+  .row { display: grid; grid-template-columns: 48px max-content; min-width: 100%; width: max-content; border-left: 3px solid transparent; }
+  .row .no { opacity: .5; text-align: right; padding-right: 10px; user-select: none; }
+  .text { white-space: pre; }
+  .note { grid-column: 2; font: 12px "Segoe UI", system-ui, sans-serif; color: var(--muted); }
+  .row.critical, .row.high, .row.medium { border-left-color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, transparent); }
+  .row.dup { background-image: linear-gradient(#b3900022, #b3900022); }
+  .row.focus { outline: 1px solid var(--ink); }
+  .warn { color: light-dark(var(--critical), #ff8a7a); }
+  @media (max-width: 800px) { body { padding: 0 16px 32px; } .explorer { flex-direction: column; } .tree { width: 100%; max-height: 30vh; border: 0; } }
+  @media print { form, .intro, #tabs, button:not(.link) { display: none; } * { print-color-adjust: exact; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Assayline</h1>
+  <form id="form">
+    <input id="url" type="text" required spellcheck="false" aria-label="Website address or GitHub repository URL" placeholder="yoursite.com or https://github.com/owner/repo">
+    <button id="go">Scan</button>
+    <button id="pick" type="button">Choose folder</button>
+    <input id="folder" type="file" webkitdirectory hidden>
+  </form>
+</header>
+<p class="intro">Audit a website, a public GitHub repository or a local folder. Repository and folder scans run in your browser and your code is never sent to our servers. A website address is sent to our check service. Your browser may call choosing a folder an upload, but the files stay on your device.</p>
+<p id="status" role="status"></p>
+<main id="result" hidden>
+  <nav id="tabs" aria-label="Capability"></nav>
+  <div id="view"></div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
