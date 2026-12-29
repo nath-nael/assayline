@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com https://raw.githubusercontent.com https://api.osv.dev https://registry.npmjs.org">
-<title>Assayline: source code audit</title>
+<title>Assayline: code architecture review</title>
 <style>
   :root { color-scheme: light dark; --paper: light-dark(#fdfcf9, #121210); --ink: light-dark(#161614, #e9e7e0);
           --muted: light-dark(#66645c, #a19e93); --rule: light-dark(#d9d6cb, #34332e);
           --critical: #8f1d14; --high: #b35309; --medium: #8a7412; --ok: #3f6b4a; }
   * { box-sizing: border-box; }
-  body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; margin: 0 auto; max-width: 1160px; padding: 0 32px 64px; background: var(--paper); color: var(--ink); }
+  body { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; margin: 0 auto; max-width: 1400px; padding: 0 32px 64px; background: var(--paper); color: var(--ink); }
   h1, h2 { font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; font-weight: 400; }
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 12px 40px; padding: 28px 0 14px; border-bottom: 2px solid var(--ink); }
   h1 { margin: 0; font-size: 26px; }
@@ -75,23 +75,143 @@
   .row.critical, .row.high, .row.medium { border-left-color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, transparent); }
   .row.dup { background-image: linear-gradient(#b3900022, #b3900022); }
   .row.focus { outline: 1px solid var(--ink); }
+  .system { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 0 40px; align-items: start; }
+  .system #tabs { position: sticky; top: 16px; flex-direction: column; flex-wrap: nowrap; border: 0; margin-top: 24px; }
+  .system #tabs button { border: 0; border-left: 2px solid transparent; padding: 7px 12px; text-align: left; }
+  .system #tabs .current { border-left-color: var(--ink); font-weight: 600; }
+  .system #tabs button:last-child { margin: 0; text-decoration: none; }
+  #tabs strong { overflow-wrap: anywhere; }
+  .menu-head { margin: 16px 0 4px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .page { font-size: 28px; margin: 20px 0 12px; }
+  h3 { font-size: 15px; margin: 24px 0 6px; }
+  .tile-link { border-width: 0 0 0 1px; border-color: var(--rule); text-align: left; padding: 14px 16px; }
+  .tile-link:hover b { text-decoration: underline; text-underline-offset: 4px; }
+  .tile-link b, .cards .card b { font-size: 28px; }
+  .tile-link b { font-size: 22px; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+  .tile-link b::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 10px; background: var(--tone, var(--rule)); }
+  .split { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(0, 2.4fr); gap: 0 40px; }
+  dl { margin: 0; } dt { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-top: 12px; } dd { margin: 2px 0 0; }
+  .badge.count { margin-left: 12px; }
+  .badge:not(.critical, .high, .medium, .ok)::before { background: var(--rule); }
+  .cwe { margin-left: 8px; font-size: 12px; color: var(--muted); }
+  .findings select, td select { padding: 3px 6px; font-size: 12px; border-color: var(--rule); margin-top: 8px; }
+  td select { margin: 0; }
+  .panel { border: 1px solid var(--rule); padding: 4px 16px 12px; margin: 12px 0; }
+  .controls { margin-bottom: 32px; padding-bottom: 20px; border-bottom: 1px solid var(--ink); }
+  .fields { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; }
+  .fields input { border-bottom-width: 1px; padding: 4px 0; }
+  .report .cover { display: block; border-bottom: 1px solid var(--ink); padding-top: 0; }
+  .report .chapter { margin-top: 48px; }
+  .report .diagram { max-width: 100%; height: auto; }
+  .todo { overflow-wrap: normal; }
+  .report .scroll, .report .excerpt { overflow: visible; max-height: none; }
+  .report .excerpt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10px; }
+  .report td { overflow-wrap: anywhere; }
+  .report .places { margin: 4px 0 0; padding-left: 18px; font: 12px/1.6 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+  .type { border-bottom: 1px solid var(--rule); padding-bottom: 12px; }
+  .type h3 { overflow-wrap: anywhere; }
+  .trends { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 20px 32px; }
+  .trend { margin: 0; min-width: 0; }
+  .trend figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+  .trend figcaption strong { font-size: 18px; font-weight: 600; }
+  .plot { position: relative; }
+  .plot svg { display: block; width: 100%; height: auto; }
+  .plot .grid { stroke: var(--rule); }
+  .plot .axis { fill: var(--muted); font-size: 11px; }
+  .plot .line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .plot .goal { stroke: var(--muted); stroke-dasharray: 4 4; }
+  .plot .cross { stroke: var(--muted); }
+  .plot .dot { fill: var(--ink); stroke: var(--paper); stroke-width: 2; }
+  .plot .dot.partial { fill: var(--paper); stroke: var(--ink); }
+  .tip { position: absolute; top: 0; margin: 0 8px; padding: 3px 8px; font-size: 12px; background: var(--paper); border: 1px solid var(--ink); pointer-events: none; }
+  .edge.copy { stroke: var(--high); stroke-dasharray: 5 4; }
+  .node.utility rect { stroke-dasharray: 3 3; }
+  #start h2 { font-size: 26px; margin: 48px 0 8px; }
+  #start p, #start li { max-width: 72ch; }
+  #start li { margin: 6px 0; }
+  #start h3 { margin: 28px 0 0; font-size: 14px; }
+  #examples { list-style: none; padding: 0; }
+  #examples li { display: grid; grid-template-columns: 11rem 20rem 1fr; gap: 0 16px; align-items: baseline; max-width: none; }
+  #examples b { font-weight: 600; }
+  #examples .link { justify-self: start; text-align: left; overflow-wrap: anywhere; }
+  #examples span { color: var(--muted); }
+  @media (max-width: 800px) { #examples li { grid-template-columns: 1fr; margin: 14px 0; } }
+  .next { margin-top: 40px; }
+  .findings li p { margin: 6px 0; max-width: 90ch; }
+  .diagram { display: block; margin: 12px auto; }
+  .edge { fill: none; stroke: var(--muted); }
+  .edge.web { opacity: .35; }
+  .edge.web.in { stroke: light-dark(var(--critical), #ff8a7a); opacity: .8; }
+  .edge.web.out { stroke: light-dark(#1f5f99, #7db8ee); opacity: .8; }
+  .edge.web.faint { opacity: .1; }
+  .node circle { fill: var(--muted); stroke: var(--paper); }
+  .node.over circle { fill: var(--high); }
+  .node.picked circle, .node:hover circle, .node:focus-visible circle { stroke: var(--ink); stroke-width: 2.5; }
+  .node circle ~ text { font-size: 11px; }
+  .block { border-bottom: 1px solid var(--rule); padding: 10px 0; overflow-wrap: anywhere; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 8px; }
+  .pair > div { min-width: 0; }
+  .excerpt { overflow: auto; white-space: pre; max-height: 50vh; }
+  .bar { display: inline-block; height: 10px; margin-right: 8px; background: var(--muted); }
+  .edge.loop { stroke: light-dark(var(--critical), #ff8a7a); }
+  .edge.faint { opacity: .12; }
+  #tip path { fill: var(--muted); }
+  #tip-loop path { fill: light-dark(var(--critical), #ff8a7a); }
+  .node { cursor: pointer; user-select: none; }
+  .node:has(rect) { touch-action: none; }
+  .node rect { fill: var(--paper); stroke: var(--ink); }
+  .node.picked rect, .node:hover rect, .node:focus-visible rect { stroke-width: 2.5; }
+  .node:focus { outline: none; }
+  .node text { fill: var(--ink); font-size: 13px; }
+  .node .sub { fill: var(--muted); font-size: 11px; }
   .warn { color: light-dark(var(--critical), #ff8a7a); }
-  @media (max-width: 800px) { body { padding: 0 16px 32px; } .explorer { flex-direction: column; } .tree { width: 100%; max-height: 30vh; border: 0; } }
-  @media print { form, .intro, #tabs, button:not(.link) { display: none; } * { print-color-adjust: exact; } }
+  @media screen and (max-width: 800px) { .system, .split { display: block; } .system #tabs { position: static; flex-flow: row wrap; gap: 0 8px; } .menu-head, #tabs strong { display: none; } body { padding: 0 16px 32px; } .pair { grid-template-columns: 1fr; } .explorer { flex-direction: column; } .tree { width: 100%; max-height: 30vh; border: 0; } }
+  @page { size: A4; margin: 16mm 14mm 18mm; }
+  @media print {
+    :root { color-scheme: light; --paper: #fff; }
+    * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    body { max-width: none; padding: 0; font-size: 10pt; }
+    body > header, .intro:not(.report *), #start, #status, #tabs, .controls, .next, .page:not(.report *), button { display: none; }
+    .system { display: block; }
+    .report .chapter { margin: 0; break-before: page; }
+    h1, h2, h3, summary { break-after: avoid; }
+    .report h2 + p, .report .intro { break-after: avoid; }
+    .report .places { columns: 2; }
+    .report td, .report th { padding: 5px 12px 5px 0; }
+    tr, li, .type, .trend, .map, .cards, .diagram { break-inside: avoid; }
+    .report .diagram { max-height: 195mm; } /* leaves room for the heading on the same page */
+    .split { grid-template-columns: 1fr 2.2fr; gap: 0 24px; }
+    .report .map { height: 300px; }
+    a { text-decoration: none; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1>Assayline</h1>
   <form id="form">
-    <input id="url" type="text" required spellcheck="false" aria-label="Website address or GitHub repository URL" placeholder="yoursite.com or https://github.com/owner/repo">
+    <input id="url" type="text" required spellcheck="false" aria-label="Website address or GitHub repository URL" placeholder="github.com/owner/repo or yoursite.com">
     <button id="go">Scan</button>
     <button id="pick" type="button">Choose folder</button>
     <input id="folder" type="file" webkitdirectory hidden>
   </form>
 </header>
-<p class="intro">Audit a website, a public GitHub repository or a local folder. Repository and folder scans run in your browser and your code is never sent to our servers. A website address is sent to our check service. Your browser may call choosing a folder an upload, but the files stay on your device.</p>
 <p id="status" role="status"></p>
+<section id="start">
+  <h2>Review the architecture of a codebase</h2>
+  <p>Enter a public GitHub repository above, or choose a folder on your computer. The review then goes from the whole to the details:</p>
+  <ol>
+    <li><strong>Overview:</strong> a rating per quality aspect, what to fix first, and whether your targets are met.</li>
+    <li><strong>Architecture:</strong> components, how they depend on each other, circular dependencies and coupling.</li>
+    <li><strong>Maintainability, Security and Open source health:</strong> the findings inside those components.</li>
+    <li><strong>Code explorer:</strong> the lines behind each finding.</li>
+  </ol>
+  <h3>Examples</h3>
+  <p>Public repositories, one or more per technology. Select one to scan its current code.</p>
+  <ul id="examples"></ul>
+  <p class="intro">The scan runs in your browser and your code is never sent to our servers. Your browser may call choosing a folder an upload, but the files stay on your device. Package names and versions are sent to OSV and npm to look up known vulnerabilities.</p>
+  <p class="intro">You can also enter a website address for a basic security and quality check. That address is sent to our check service, and no architecture review is possible without the code.</p>
+</section>
 <main id="result" hidden>
   <nav id="tabs" aria-label="Capability"></nav>
   <div id="view"></div>
