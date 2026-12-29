@@ -13,6 +13,7 @@ const TABS = { overview: "Overview", trends: "Trends", architecture: "Architectu
   security: "Security", dependencies: "Open source health", explorer: "Code explorer", report: "Report" };
 let data, deps, previous, tab = "overview", mapFolder = "", mapMode = "security", openFile = null, focusLine = null, picked = null, detail = null, pickedFile = null, scope = [], query = "", allLinks = false;
 const hiddenParts = new Set();
+let shown = null; // the finished result on the page: { id, name, status }
 const closed = new Set();
 
 // textContent only: everything from a scanned repo is untrusted
@@ -67,11 +68,49 @@ function go(next, file = null, line = null, rating = null) {
   render();
   window.scrollTo(0, 0);
 }
+// shows the start page or the last result; the result stays in memory, so returning needs no new scan
+function showPage(start) {
+  $("start").hidden = !start;
+  $("result").hidden = start;
+  $("return").hidden = !start || !shown;
+  if (shown) $("return").firstElementChild.textContent = `Return to the results of ${shown.name} →`;
+}
+function showResult(state) {
+  $("status").textContent = shown.status;
+  showPage(false);
+  // a website check has one page and no data
+  if (data) {
+    ({ tab, openFile, focusLine, detail = null } = state);
+    render();
+  }
+  if (!data || !focusLine) window.scrollTo(0, state.scroll ?? 0);
+}
+function finish(id, name) {
+  shown = { id, name, status: $("status").textContent };
+  history.pushState({ scan: id, tab, openFile, focusLine }, "");
+  showPage(false);
+  window.scrollTo(0, 0);
+}
+function showStart() {
+  $("status").textContent = "";
+  showPage(true);
+  window.scrollTo(0, 0);
+}
+$("home").onclick = () => {
+  if ($("go").disabled || !$("start").hidden) return; // scanning, or already there
+  history.replaceState({ ...history.state, scroll: window.scrollY }, "");
+  history.pushState({}, "");
+  showStart();
+};
+$("return").firstElementChild.onclick = () => {
+  const state = { scan: shown.id, tab, openFile, focusLine, detail };
+  history.pushState(state, "");
+  showResult(state);
+};
 window.onpopstate = ({ state }) => {
-  if (!data || state?.scan !== data.scan) return;
-  ({ tab, openFile, focusLine, detail = null } = state);
-  render();
-  if (!focusLine) window.scrollTo(0, state.scroll ?? 0);
+  if ($("go").disabled) return; // a scan is running and decides the page when it ends
+  if (shown && state?.scan === shown.id) showResult(state);
+  else showStart();
 };
 const fileLink = (file, line) => button(line ? `${file}:${line}` : file, () => openCode(file, line), "link");
 const stars = (value) => (value === null ? "not applicable" : `${"★".repeat(Math.min(5, Math.round(value)))}${"☆".repeat(Math.max(0, 5 - Math.round(value)))} ${value.toFixed(1)}`);
@@ -859,7 +898,7 @@ const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padS
 // Website mode: the check runs in a server function, because browsers may not read other sites.
 async function checkSite(input) {
   $("go").disabled = $("pick").disabled = true;
-  $("result").hidden = true;
+  $("result").hidden = $("return").hidden = true;
   $("status").textContent = "Checking the website...";
   try {
     let host;
@@ -874,10 +913,10 @@ async function checkSite(input) {
     data = null;
     renderSite(site, libs, proof, input);
     $("status").textContent = `Done: ${site.url}` + (site.incomplete ? " (time limit reached, results are incomplete)" : "");
-    $("result").hidden = false;
-    $("start").hidden = true;
+    finish(Date.now(), site.host);
   } catch (err) {
     console.error(err);
+    showPage(true);
     $("status").textContent = err.message;
   }
   $("go").disabled = $("pick").disabled = false;
@@ -923,9 +962,10 @@ function renderSite(site, libs, proof, input) {
 }
 
 async function run(scan) {
+  const before = [data, deps, previous];
   $("go").disabled = $("pick").disabled = true;
   $("status").textContent = "Reading the file list...";
-  $("result").hidden = true;
+  $("result").hidden = $("return").hidden = true;
   try {
     data = await scan((done, total) => { $("status").textContent = `Scanning ${done} of ${total} files...`; });
     $("status").textContent = "Checking dependencies...";
@@ -947,12 +987,12 @@ async function run(scan) {
       + (data.skipped ? ` ${data.skipped} ${data.skipped === 1 ? "file" : "files"} skipped (too large, over the 1500-file limit, or failed to download).` : "")
       + (data.libraries.length ? ` ${data.libraries.length} third-party files are checked for security but left out of the ratings.` : "")
       + (data.truncated ? " GitHub truncated the file list, so results are incomplete." : "");
-    $("result").hidden = false;
-    $("start").hidden = true;
-    history.replaceState({ scan: data.scan, tab, openFile, focusLine }, "");
+    finish(data.scan, data.repo);
     render();
   } catch (err) {
     console.error(err);
+    [data, deps, previous] = before; // a failed scan keeps the earlier result
+    showPage(true);
     $("status").textContent = err.message;
   }
   $("go").disabled = $("pick").disabled = false;
@@ -960,6 +1000,7 @@ async function run(scan) {
 
 $("form").onsubmit = (e) => {
   e.preventDefault();
+  if ($("go").disabled) return; // one scan at a time, also from the examples
   const input = $("url").value.trim();
   if (isRepo(input)) run((progress) => scanRepo(input, progress));
   else checkSite(input);
